@@ -1,7 +1,8 @@
 require("dotenv").config();
 
-const { DateTime } = require("luxon");
 const fs = require("fs");
+const { DateTime } = require("luxon");
+
 const {
   Client,
   GatewayIntentBits,
@@ -77,6 +78,13 @@ function parseFrenchDateTime(dateText, timeText) {
   return dateTime.toJSDate();
 }
 
+function formatDateFr(dateIso) {
+  return DateTime
+    .fromISO(dateIso, { zone: "utc" })
+    .setZone("Europe/Paris")
+    .toFormat("dd/MM/yyyy HH:mm");
+}
+
 async function sendEventPing(event) {
   const channel = await client.channels.fetch(process.env.EVENT_CHANNEL_ID);
 
@@ -90,28 +98,46 @@ function startEventLoop() {
   setInterval(async () => {
     let events = loadEvents();
     const now = Date.now();
+
+    let newEvents = [];
     let changed = false;
 
     for (const event of events) {
       const eventTime = new Date(event.dateTime).getTime();
       const pingTime = eventTime - 10 * 60 * 1000;
 
+      if (Number.isNaN(eventTime)) {
+        console.log(`🗑️ Event invalide supprimé : ${event.name}`);
+        changed = true;
+        continue;
+      }
+
+      if (eventTime < now) {
+        console.log(`🗑️ Event expiré supprimé : ${event.name}`);
+        changed = true;
+        continue;
+      }
+
       if (now >= pingTime) {
         try {
           await sendEventPing(event);
 
-          events = events.filter(e => e.id !== event.id);
+          console.log(`✅ Ping envoyé et event supprimé : ${event.name}`);
           changed = true;
-
-          console.log(`✅ Ping envoyé et événement supprimé : ${event.name}`);
+          continue;
         } catch (err) {
           console.error("Erreur ping event :", err);
+
+          newEvents.push(event);
+          continue;
         }
       }
+
+      newEvents.push(event);
     }
 
     if (changed) {
-      saveEvents(events);
+      saveEvents(newEvents);
     }
   }, 30 * 1000);
 }
@@ -188,10 +214,7 @@ client.on(Events.InteractionCreate, async interaction => {
     }
 
     const text = events
-      .map(e => {
-        const d = new Date(e.dateTime);
-        return `• **${e.name}** — ${d.toLocaleString("fr-FR")}`;
-      })
+      .map(e => `• **${e.name}** — ${formatDateFr(e.dateTime)}`)
       .join("\n");
 
     return interaction.reply({
@@ -215,14 +238,10 @@ client.on(Events.InteractionCreate, async interaction => {
       .setCustomId("event_delete_select")
       .setPlaceholder("Choisis l'événement à supprimer")
       .addOptions(
-        events.slice(0, 25).map(e => {
-          const d = new Date(e.dateTime);
-
-          return {
-            label: `${e.name} - ${d.toLocaleString("fr-FR")}`,
-            value: e.id
-          };
-        })
+        events.slice(0, 25).map(e => ({
+          label: `${e.name} - ${formatDateFr(e.dateTime)}`,
+          value: e.id
+        }))
       );
 
     const row = new ActionRowBuilder().addComponents(select);
