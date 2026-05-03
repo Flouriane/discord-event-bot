@@ -1,5 +1,6 @@
 require("dotenv").config();
 
+const { DateTime } = require("luxon");
 const fs = require("fs");
 const {
   Client,
@@ -65,26 +66,15 @@ function getDefaultMessage(type) {
 }
 
 function parseFrenchDateTime(dateText, timeText) {
-  const dateMatch = dateText.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-  const timeMatch = timeText.match(/^(\d{2}):(\d{2})$/);
-
-  if (!dateMatch || !timeMatch) return null;
-
-  const [, day, month, year] = dateMatch;
-  const [, hour, minute] = timeMatch;
-
-  const date = new Date(
-    Number(year),
-    Number(month) - 1,
-    Number(day),
-    Number(hour),
-    Number(minute),
-    0
+  const dateTime = DateTime.fromFormat(
+    `${dateText} ${timeText}`,
+    "dd/MM/yyyy HH:mm",
+    { zone: "Europe/Paris" }
   );
 
-  if (Number.isNaN(date.getTime())) return null;
+  if (!dateTime.isValid) return null;
 
-  return date;
+  return dateTime.toJSDate();
 }
 
 async function sendEventPing(event) {
